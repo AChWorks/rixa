@@ -240,6 +240,7 @@ func TestRuntimeResourceBoundProfile(t *testing.T) {
 	const publicBurst = 8
 	publicStart := make(chan struct{})
 	publicResults := make(chan error, publicBurst)
+	emptyMessage := testProductMessage(t, "public.no_posts")
 	for range publicBurst {
 		go func() {
 			<-publicStart
@@ -252,7 +253,7 @@ func TestRuntimeResourceBoundProfile(t *testing.T) {
 				publicResults <- fmt.Errorf("site B public status=%d", rec.Code)
 				return
 			}
-			if !strings.Contains(rec.Body.String(), "No published posts.") {
+			if !strings.Contains(rec.Body.String(), emptyMessage) {
 				publicResults <- fmt.Errorf("site B public response missing published empty-state")
 				return
 			}

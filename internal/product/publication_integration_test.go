@@ -67,7 +67,7 @@ func testStaticPublicationRuntime(t *testing.T, ctx context.Context, runtime *Ru
 		t.Fatalf("control-origin publication for empty site B=%#v err=%v", controlPublication, err)
 	}
 	if response := request("b.rixa.test:19443", "/"); response.Code != http.StatusOK ||
-		!strings.Contains(response.Body.String(), "No published posts.") {
+		!strings.Contains(response.Body.String(), testProductMessage(t, "public.no_posts")) {
 		t.Fatalf("control-origin empty-site generation not served: status=%d body=%s", response.Code, response.Body.String())
 	}
 	controlOutcome, err := runtime.ControlService().SitePublicationOperation(ctx, runtime.Control.AdminPrincipal, "site-b", controlPublicationOp)

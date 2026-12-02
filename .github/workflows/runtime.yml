@@ -63,6 +63,15 @@ jobs:
       - name: Resolve affected packages and reverse import dependencies
         id: packages
         run: python3 -B scripts/ci-plan.py packages
+      - name: Validate text-only catalogs with the native loader
+        if: fromJSON(needs.plan.outputs.plan).catalogs != null && toJSON(fromJSON(needs.plan.outputs.plan).catalogs) != '[]'
+        env:
+          CATALOG_PACKAGES: ${{ toJSON(fromJSON(needs.plan.outputs.plan).catalogs) }}
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(jq -r '.[]' <<< "$CATALOG_PACKAGES")
+          (( ${#packages[@]} > 0 ))
+          go test -run '^TestBundledCatalogsLoad$' -count=1 "${packages[@]}"
       - name: Start disposable PostgreSQL only for database suites
         if: steps.packages.outputs.postgres == 'true'
         run: |
@@ -194,10 +203,11 @@ jobs:
   runtime:
     # Keep the canonical required check. Docs-only and successful script-only
     # changes need no extra runner; a planner failure must never become green.
-    # Browser and release jobs remain separate evidence as before.
+    # Selected browser journeys are part of the required runtime result.
+    # The independent release-package workflow remains separate.
     name: runtime
-    needs: [plan, go]
-    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.go == 'true') }}
+    needs: [plan, go, browser]
+    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.go == 'true' || needs.plan.outputs.browser == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Require successful affected runtime checks
@@ -205,9 +215,14 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           GO_SELECTED: ${{ needs.plan.outputs.go }}
           GO_RESULT: ${{ needs.go.result }}
+          BROWSER_SELECTED: ${{ needs.plan.outputs.browser }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           set -euo pipefail
           [[ "$PLAN_RESULT" == success ]]
           if [[ "$GO_SELECTED" == true ]]; then
             [[ "$GO_RESULT" == success ]]
+          fi
+          if [[ "$BROWSER_SELECTED" == true ]]; then
+            [[ "$BROWSER_RESULT" == success ]]
           fi

@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import subprocess
 
@@ -32,8 +33,60 @@ NON_BROWSER_PRODUCT = {
 }
 
 
-def plan(paths, full=False):
+# Only existing, text-only edits to the embedded catalogs take the fast path.
+# Changes to schema, locale, domain, keys, plural forms or interpolation
+# contracts still use ordinary affected-package and browser qualification.
+CATALOG_PACKAGES = {
+    "internal/product/locales/rixa.en.json": "./internal/product",
+    "internal/product/locales/rixa.fa.json": "./internal/product",
+    "internal/manageweb/locales/en.json": "./internal/manageweb",
+    "internal/manageweb/locales/fa.json": "./internal/manageweb",
+}
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def catalog_signature(raw):
+    data = json.loads(raw, object_pairs_hook=unique_object)
+    messages = data.pop("messages")
+    if not isinstance(messages, dict):
+        raise ValueError("invalid messages")
+    forms = {}
+    for key, variants in messages.items():
+        if not isinstance(variants, dict) or not all(isinstance(v, str) for v in variants.values()):
+            raise ValueError("invalid message forms")
+        # Conservative comparison: changed brace tokens are not plain copy.
+        # The actual Go catalog loader still validates the chosen catalog.
+        forms[key] = {form: sorted(re.findall(r"\{[^{}]*\}|[{}]", value))
+                      for form, value in variants.items()}
+    return data, forms
+
+
+def text_only_catalogs(paths, base):
+    active = [p for p in paths if PurePosixPath(p).suffix.lower() != ".md" and p != ".gitignore"]
+    if not active or any(p not in CATALOG_PACKAGES for p in active):
+        return set()
+    try:
+        for path in active:
+            before = subprocess.check_output(["git", "show", f"{base}:{path}"], stderr=subprocess.DEVNULL)
+            after = Path(path).read_bytes()
+            if catalog_signature(before) != catalog_signature(after):
+                return set()
+    except (OSError, subprocess.CalledProcessError, ValueError, TypeError, KeyError, AttributeError):
+        return set()
+    return set(active)
+
+
+def plan(paths, full=False, copy_catalogs=()):
     go_paths, browsers, python_tests, syntax = set(), set(), set(), set()
+    catalog_packages = set()
     full_go = False
     full_scripts = False
     resource = transfer = upgrade = attest = benchmark = verify = tidy = smoke = False
@@ -43,6 +96,9 @@ def plan(paths, full=False):
         # Markdown is not embedded or executed by the current Go application.
         # Packaged operator guides are checked when packaging, not on prose edits.
         if p.suffix.lower() == ".md" or path == ".gitignore":
+            continue
+        if path in copy_catalogs:
+            catalog_packages.add(CATALOG_PACKAGES[path])
             continue
         if path in {"scripts/ci-plan.py", ".github/workflows/runtime.yml"}:
             full = True
@@ -131,7 +187,7 @@ def plan(paths, full=False):
                         upgrade = True
                     if name == "theme_browser_fixture_test.go":
                         browsers.add("theme")
-                    resource |= name == "resource_profile_integration_test.go"
+                    resource |= name in {"resource_profile_integration_test.go", "editorial_surface_test.go"}
                     transfer |= name == "site_transfer_integration_test.go"
                     benchmark |= name == "publication_benchmark_test.go"
                 else:
@@ -175,7 +231,8 @@ def plan(paths, full=False):
         resource = transfer = upgrade = attest = benchmark = verify = tidy = smoke = True
     return {
         "full": full or full_go, "full_scripts": full_scripts, "go_changes": sorted(go_paths),
-        "go": full or full_go or bool(go_paths) or verify or upgrade or attest,
+        "go": full or full_go or bool(go_paths) or bool(catalog_packages) or verify or upgrade or attest,
+        "catalogs": sorted(catalog_packages),
         "browsers": sorted(browsers), "python_tests": sorted(python_tests),
         "syntax": sorted(syntax), "resource": resource, "transfer": transfer,
         "upgrade": upgrade, "attest": attest, "benchmark": benchmark,
@@ -270,13 +327,13 @@ def main():
         paths = [] if args.full else subprocess.check_output(
             ["git", "diff", "--name-only", "--no-renames", "-z", args.base, "HEAD"]
         ).decode().split("\0")[:-1]
-        data = plan(paths, args.full)
+        data = plan(paths, args.full, text_only_catalogs(paths, args.base) if not args.full else ())
         print(json.dumps(data, indent=2), flush=True)
         run_scripts(data)
         output({"plan": data, "go": data["go"], "browser": bool(data["browsers"])})
     else:
         data = json.loads(os.environ["CI_PLAN"])
-        selected = packages(data, Path.cwd(), list(go_list()))
+        selected = [] if data["catalogs"] else packages(data, Path.cwd(), list(go_list()))
         print("Selected Go packages:", *selected, sep="\n")
         output({"packages": selected, "postgres": any(
             p.rsplit("/", 1)[-1] in {"product", "serverinstall"} for p in selected)})

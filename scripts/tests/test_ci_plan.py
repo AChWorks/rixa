@@ -18,6 +18,27 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(result["python_tests"])
         self.assertFalse(result["syntax"])
 
+    def test_catalog_copy_does_not_fan_out(self):
+        path = "internal/product/locales/rixa.fa.json"
+        result = ci.plan([path, "README.md"], copy_catalogs={path})
+        self.assertTrue(result["go"])
+        self.assertEqual(result["catalogs"], ["./internal/product"])
+        self.assertEqual(result["go_changes"], [])
+        self.assertEqual(result["browsers"], [])
+        self.assertFalse(result["verify"])
+        self.assertFalse(result["smoke"])
+        self.assertTrue(ci.plan([path])["browsers"])
+
+    def test_catalog_signature_preserves_structure_and_placeholders(self):
+        before = '{"locale":"en","messages":{"greeting":{"other":"Hello {Name}"}}}'
+        copy = '{"locale":"en","messages":{"greeting":{"other":"Welcome {Name}"}}}'
+        self.assertEqual(ci.catalog_signature(before), ci.catalog_signature(copy))
+        for changed in (copy.replace("{Name}", "{User}"), copy.replace("greeting", "welcome"),
+                        copy.replace("other", "one"), copy.replace('"en"', '"fa"')):
+            self.assertNotEqual(ci.catalog_signature(before), ci.catalog_signature(changed))
+        with self.assertRaises(ValueError):
+            ci.catalog_signature('{"messages":{"greeting":{"other":"a","other":"b"}}}')
+
     def test_independent_script_checks(self):
         result = ci.plan(["scripts/lab/content-smoke.py"])
         self.assertEqual(result["python_tests"], ["scripts/lab/test_content_smoke.py"])

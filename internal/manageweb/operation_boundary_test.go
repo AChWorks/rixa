@@ -238,7 +238,11 @@ func TestConsoleRejectedInputAndUnavailableDiagnosticContext(t *testing.T) {
 	h.backend.result.Message = "Native cause with unknown saved-private-secret"
 	h.backend.mutex.Unlock()
 	code, data, _ = h.call(t, "GET", "/admin/operation/status", "", false)
-	if code != 200 || !bytes.Contains(data, []byte("Protected diagnostic context is unavailable")) || bytes.Contains(data, []byte("saved-private-secret")) {
+	messageJSON, err := json.Marshal(testConsoleMessage(t, h, "en", "diagnostic_unavailable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 200 || !bytes.Contains(data, messageJSON[1:len(messageJSON)-1]) || bytes.Contains(data, []byte("saved-private-secret")) {
 		t.Fatal("missing protected context did not fail closed visibly")
 	}
 }

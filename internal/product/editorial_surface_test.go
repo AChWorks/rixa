@@ -5,6 +5,7 @@ package product
 import (
 	"bytes"
 	"github.com/AChWorks/achrix/admin/localize"
+	"html"
 	"html/template"
 	"strings"
 	"testing"
@@ -173,4 +174,14 @@ func testProductLocalizer(t *testing.T, language string) *localize.Localizer {
 		t.Fatal(err)
 	}
 	return locale
+}
+
+// Compare the rendered message to the active catalog, not an obsolete copy literal.
+func testProductMessage(t *testing.T, key string) string {
+	t.Helper()
+	value, err := testProductLocalizer(t, "en").Text("rixa", key, nil)
+	if err != nil || value == "" {
+		t.Fatalf("catalog message %s: %q %v", key, value, err)
+	}
+	return html.EscapeString(value)
 }
