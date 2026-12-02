@@ -1,9 +1,6 @@
 # Code-first site themes: accepted design contract
 
-> **Implementation status (Issue #74):** The code-first implementation is under validation in its dedicated feature branch. The currently published prerelease is not evidence of this feature. Live remote HTTP/MCP/Gateway authentication remains separately dependent on Issue #49. For actual candidate UI routes, configuration, templates, limits, operation examples and remaining gates, see [site-themes-usage.md](site-themes-usage.md).
-
-
-**State:** Owner-approved product direction; **NOT implemented in the current released development profile**. [Rixa #74](https://github.com/AChWorks/rixa/issues/74) owns implementation, exact tests, review and delivery. This document is the product-owned architectural contract, not evidence that any UI, HTTP endpoint, MCP tool or published code-theme artifact exists. The [human and AI usage guide](site-themes-usage.md) gives future operator journeys and examples; use the exact selected release's instructions when this feature ships.
+This document owns the product architectural contract. The site-admin implementation is integrated in [PR #76](https://github.com/AChWorks/rixa/pull/76); consult the [authoring reference](site-themes-usage.md) for concrete routes and source format, and the selected release for availability. [#74](https://github.com/AChWorks/rixa/issues/74) owns remaining acceptance and delivery; [#49](https://github.com/AChWorks/rixa/issues/49) owns the remote account-authorized integration dependency. The experimental remote content implementation does not expose Theme operations.
 
 ## Goal and ownership
 
@@ -24,13 +21,13 @@ The first code theme and the built-in default presentation must use one publicat
 | `site.css` | Authored site-wide CSS | Emitted as a content-addressed public asset, including usable RTL, responsive and print rules when authored. |
 | `site.js` | Authored browser JavaScript | Emitted as a content-addressed public asset, with explicit execution/security policy. Runs in the **public visitor** context only, never the Go process or an authenticated management origin. |
 
-A theme is a single site-scoped, immutable revision of these six inputs, with explicit bounded referenced assets and any associated theme settings. Empty optional slots are valid; the Body template and its required content rendering are not optional. A **required portable source import/export format** contains the six relative files, a small version descriptor, and authorized referenced assets; it is source material, **not** an executable plugin. Keep parsing bounded, reject path traversal/symlinks and reject unsupported format revisions. Import/export must be implemented and tested for the intended human/AI workflow; it is not a present command.
+A theme is a single site-scoped, immutable revision of these six inputs, with explicit bounded referenced assets and any associated theme settings. Empty optional slots are valid; the Body template and its required content rendering are not optional. A **required portable source import/export format** contains the six relative files, a small version descriptor, and authorized referenced assets; it is source material, **not** an executable plugin. Keep parsing bounded, reject path traversal/symlinks and reject unsupported format revisions. The source format and import/export workflow are described in the [authoring reference](site-themes-usage.md).
 
 Use Go's supported `html/template` engine for HTML template slots, with a deliberately small registered read-only function/binding set. Do not expose `text/template` unsafely for HTML, reflection-like object lookup, runtime source loading, filesystem paths, environment variables, arbitrary template-defined privileged functions, direct database queries, or arbitrary network access. Template parse, bounds, missing bindings and output validation must fail clearly before publication.
 
 ### Site render context
 
-This is the **proposed versioned public binding contract** for the first implementation; no released Rixa build supports these template expressions yet. Field names or semantics may be refined in #74 before the first public implementation, with matching docs/tests/versioning.
+This is the versioned public binding contract; see the authoring reference for executable examples and the selected release for availability.
 
 | Namespace | Deliberate safe fields | Authority |
 | --- | --- | --- |
@@ -40,7 +37,7 @@ This is the **proposed versioned public binding contract** for the first impleme
 | `.Theme.Settings` | Bounded named, typed site-owned appearance values | Public-only operator-configured keys, never database table names/queries |
 | `asset` | Pure lookup of a declared authorized theme/public asset URL | Versioned output only; no disk access or arbitrary remote retrieval |
 
-Example for the **body slot**; this is illustrative, not a currently executable Rixa configuration:
+Example for the **body slot**:
 
 ```html
 {{if .Content}}
@@ -94,7 +91,7 @@ The HTTP API needs authenticated exact-user/site/channel binding, request/respon
 
 Remote user-authorized operation delivery is dependent on [Rixa #49](https://github.com/AChWorks/rixa/issues/49) (Bridge/HTTP/MCP), the consumed AChrix contracts and the Gateway owner. It must verify the actual account, issuer/audience, grant/site/channel scope, revocation and current permissions. An AI client, human using Gateway and direct API caller receive the **same domain decision** as the UI. A shared privileged Control credential plus a caller-provided username is prohibited. Do not advertise direct ChatGPT, Claude or Gateway support before actually proving that installed-client path. A valid API schema or standalone service test is not hosted-client acceptance.
 
-The release/documentation must separately label **source support**, **published artifact support**, **installed runtime**, **verified UI**, **verified HTTP/MCP client** and **Production**. The source inspected for this design and its then-current released profile provided none of the new code-theme operations; exact future release evidence must determine when they become available.
+The release/documentation must separately label **source support**, **published artifact support**, **installed runtime**, **verified UI**, **verified HTTP/MCP client** and **Production**. Use exact release evidence for availability and verified deployment; source integration alone does not establish either.
 
 ## Required acceptance evidence
 

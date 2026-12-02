@@ -121,9 +121,9 @@ The loopback database restriction makes the reviewed credential source identical
 
 Supplied TLS material is checked for key pairing, time, hostnames and server usage, then privately staged. Local postflight uses that supplied certificate to verify the exact HTTPS endpoints. This does not establish public DNS resolution, browser CA trust, firewall reachability or automatic certificate renewal.
 
-## Add Site after an existing native installation (development source; not released)
+## Add Site after an existing native installation
 
-This source introduces a **distinct, manually confirmed Add Site** lifecycle.
+Add Site is a **distinct, manually confirmed** lifecycle.
 It is separate from the optional second site selected during **first**
 installation. Only an existing, positively healthy **single-site** native
 Debian 13/systemd/PostgreSQL 18 installation is admitted. A completed,
@@ -131,31 +131,9 @@ authenticated native Update may be its predecessor. A second Add Site,
 arbitrary topology edits, automatic certificate replacement, and an
 unreviewed installation are **not** accepted.
 
-The current source includes the independently reviewed and merged
-[PR #66](https://github.com/AChWorks/rixa/pull/66). Physical acceptance on
-isolated Debian 13, PostgreSQL 18 and KVM demonstrated actual Add Site
-**Inspect → Draft → Review → Apply → Commit**, an interrupted Add Site with
-fenced generation-2 Resume, and retained healthy three-target topology across
-cold boot. Separate disposable tests verified ordinary retained-data
-[CLI Remove](https://github.com/AChWorks/rixa/issues/29#issuecomment-6593757032),
-[effectful TUI Remove](https://github.com/AChWorks/rixa/issues/29#issuecomment-6594013821),
-and [publisher-authenticated post-Add-Site Native Update](https://github.com/AChWorks/rixa/issues/29#issuecomment-6594675795)
-with three physical PostgreSQL databases and three TLS/SNI origins. The
-[published-schema backup/restore proof](https://github.com/AChWorks/rixa/issues/29#issuecomment-6592534253)
-is a separate recovery test, not general schema-changing Update authorization.
+Use a published development build containing this operation. [#29](https://github.com/AChWorks/rixa/issues/29) records the selected-release delivery and physical acceptance for Add Site, interrupted Resume, cold boot, authenticated post-Add-Site Update and ordinary CLI/TUI Remove. The [nonempty-Media retention proof](https://github.com/AChWorks/rixa/issues/29#issuecomment-6601260556) verifies ordinary removal retains both sites' data and private configuration. [Schema backup/restore proof](https://github.com/AChWorks/rixa/issues/29#issuecomment-6592534253) is separate from general schema-changing Update authorization.
 
-These earlier tests did **not** establish an exhaustive TUI interaction matrix,
-or representative nonempty Media retention during Remove. A subsequent
-[physical nonempty-Media Remove proof](https://github.com/AChWorks/rixa/issues/29#issuecomment-6601260556)
-on integrated source verified both site-A and site-B Media retained, plus
-all three PostgreSQL data/schema receipts and private configuration unchanged.
-This does not establish a browser-upload workflow or exhaustive TUI behavior,
-production support or release delivery. Source integration does not confer an
-authenticated published artifact or server installation; check the exact selected release
-and [Issue #29](https://github.com/AChWorks/rixa/issues/29) for delivery.
-Publication and production use require separate Owner approval. Destructive
-Purge remains unimplemented and separately gated. Do not run this source
-on production.
+These are bounded development-profile proofs, not exhaustive TUI/browser behavior or production support. Destructive Purge remains separately scoped.
 
 ### Read-only inspection and protected input
 
@@ -189,7 +167,7 @@ and the exact original pinned TLS certificate/key. An actual TLS handshake
 using site-B SNI must present the **same pinned leaf**, not merely another
 certificate trusted by the same root.
 
-### Durable Draft, Review, Apply and Resume (candidate only)
+### Durable Draft, Review, Apply and Resume
 
 A source-built manager containing the Add Site TUI implementation offers the
 same typed native lifecycle through an interactive, root-authorized terminal

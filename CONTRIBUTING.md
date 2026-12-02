@@ -22,6 +22,8 @@ Use `git diff --check <base> <candidate>` for a committed change (or the appropr
 
 Reuse unaffected evidence with its identity/assumptions, never relabel it as fresh. Do not duplicate broad local/CI suites or add a matrix for short tests. Expand only for actual changes, failures, unresolved interaction or required gates. Use real supported PostgreSQL for database proof; skips are not success. Product CI is introduced with the first runtime slice and binds checks to actual candidate/base.
 
+Runtime CI selects checks from the effective PR diff. Markdown-only changes run no product tests, database, build or browser; a lightweight classifier preserves the required check contract. Go test changes select their owning package; production changes select the package and actual reverse import dependencies. Script changes select their matching checks. Browser journeys, resource measurements, retained-state upgrade/transfer and provenance proofs run for affected domains; a manual Runtime dispatch runs full qualification. New or unclassified executable surfaces use the conservative full path. Release package validation is reserved for packaging inputs and explicit release work. Do not repeat unchanged broad checks after a reviewed squash merge.
+
 User-facing changes prove the real browser/served path, including permissions, errors, privacy, accessibility and RTL/LTR when applicable. Performance claims identify workload/hardware and distinguish idle capacity, static traffic and management work.
 
 ## State, secrets and delivery

@@ -2,30 +2,9 @@
 
 **Rixa** (ریکسا), or **Rixa CMS**, is a lightweight CMS for blogs and small sites, built on AChrix. It combines independent site administration with semantic static publication.
 
-The native manager's source-level, initial-install optional two-site path,
-its separate PostgreSQL/TLS prerequisites and its unreleased acceptance status
-are documented in the [native operator guide](docs/server-management.md#optional-second-site-during-a-new-native-installation-development-source).
-Do not infer support from previously published binaries. Current development
-source includes [after-install Add Site management](docs/server-management.md#add-site-after-an-existing-native-installation-development-source-not-released):
-read-only inspection, durable Draft/Review and fenced Apply/Resume for an
-existing healthy single-site installation. Current source also includes an
-interactive terminal Add Site menu using those same native operations; older
-published packages do not inherit it. Isolated Debian 13/PostgreSQL 18
-tests have demonstrated effectful Add Site, interrupted generation-2 Resume,
-publisher-authenticated post-Add-Site Update, and retained-data CLI/TUI Remove.
-The source passed independent HIGH_ASSURANCE review and was integrated
-through [PR #66](https://github.com/AChWorks/rixa/pull/66). Source integration
-is not publication: verify that the selected release actually contains these
-capabilities against [Issue #29](https://github.com/AChWorks/rixa/issues/29).
-This is a **development-only, not production-supported** profile.
-A [physical nonempty-Media Remove test](https://github.com/AChWorks/rixa/issues/29#issuecomment-6601260556)
-verified site-A/site-B Media and all three PostgreSQL data/schema digests
-unchanged after ordinary retained-data Remove. This does not prove exhaustive
-interactive operator behavior; destructive Purge remains separate. See the
-[operator guide](docs/server-management.md) and
-[Issue #29](https://github.com/AChWorks/rixa/issues/29) for precise evidence.
+**Development profile.** Native installation and after-install Add Site operations are documented in the [operator guide](docs/server-management.md). Use the exact selected release and its acceptance evidence in [#29](https://github.com/AChWorks/rixa/issues/29); source integration is not production support. Ordinary Remove retains data; destructive Purge remains separate.
 
-**Accepted next capability, not shipped:** Site-owned code-first themes will let trusted operators author independent Head/Header/shared Body/Footer HTML plus CSS and browser JavaScript, with safe typed Rixa data bindings, isolated Preview and explicit static Publish. The user/AI contract is documented in [Theme architecture](docs/site-themes.md) and [Human/AI usage](docs/site-themes-usage.md); implementation and exact verification are tracked in [#74](https://github.com/AChWorks/rixa/issues/74), while connected-user MCP support remains separately dependent on [#49](https://github.com/AChWorks/rixa/issues/49). **The code-theme editor, custom JavaScript execution and Theme API/MCP are not delivered by the existing development profile; check the exact selected release and #74 before relying on them.**
+Code-first Site Themes and isolated browser preview are integrated in source ([#74](https://github.com/AChWorks/rixa/issues/74)). The [Theme architecture](docs/site-themes.md) and [authoring guide](docs/site-themes-usage.md) describe the implementation. Check the selected release before relying on it. [Remote content](docs/remote-content.md) describes the separately integrated, opt-in experimental account-authorized content MCP path; remote Theme operations and hosted-client acceptance remain tracked in [#49](https://github.com/AChWorks/rixa/issues/49) and #74.
 
 ## What you can do
 
@@ -81,7 +60,8 @@ Source builds report `development`; release builds embed their Rixa version. Bot
 | Publication and controlled site transfer | [Static publication](docs/static-publication.md), [site transfer](docs/site-transfer.md) |
 | Release publisher and artifact verification | [Release verification](docs/release-verification.md) |
 | Selected-site saved content and recovery | [Control content guide](docs/selected-site-content.md) |
-| Accepted code-first site Theme architecture, human and AI usage (**not yet shipped**) | [Theme architecture](docs/site-themes.md), [human/AI guide](docs/site-themes-usage.md), [delivery Issue #74](https://github.com/AChWorks/rixa/issues/74) |
+| Code-first site Themes and authoring | [Theme architecture](docs/site-themes.md), [human/AI guide](docs/site-themes-usage.md), [delivery Issue #74](https://github.com/AChWorks/rixa/issues/74) |
+| Experimental remote content | [Remote content guide](docs/remote-content.md) |
 | Guided native server management and recovery | [Native operator guide](docs/server-management.md), [bootstrap recovery](docs/bootstrap-operations.md) |
 | Temporary browser management and the aaPanel native profile | [Browser console guide](docs/management-web.md) |
 | Shared assessment and protected configuration preparation | [Setup operations](docs/setup-operations.md) |

@@ -2,23 +2,139 @@ name: Runtime
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: runtime-${{ github.workflow }}-${{ github.ref }}
+  group: runtime-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  runtime:
-    name: runtime
+  plan:
+    name: Select affected checks
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+      go: ${{ steps.select.outputs.go }}
+      browser: ${{ steps.select.outputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify effective changes and run affected script checks
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 -B scripts/ci-plan.py plan --full
+          else
+            python3 -B scripts/ci-plan.py plan --base "$BASE_SHA"
+          fi
+
+  go:
+    name: Affected Go packages
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      CI: "true"
+      GOWORK: "off"
+      CI_PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify dependency mode and component identity
+        if: fromJSON(needs.plan.outputs.plan).verify
+        run: ./scripts/verify-dependencies.sh
+      - name: Verify module manifests
+        if: fromJSON(needs.plan.outputs.plan).tidy
+        run: go mod tidy -diff
+      - name: Resolve affected packages and reverse import dependencies
+        id: packages
+        run: python3 -B scripts/ci-plan.py packages
+      - name: Start disposable PostgreSQL only for database suites
+        if: steps.packages.outputs.postgres == 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm -d --name rixa-ci-postgres \
+            --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=postgres \
+            --health-cmd 'pg_isready -U postgres -d postgres' \
+            --health-interval 5s --health-timeout 5s --health-retries 12 \
+            postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+          for _ in $(seq 1 60); do
+            if [[ "$(docker inspect -f '{{.State.Health.Status}}' rixa-ci-postgres)" == healthy ]]; then
+              port="$(docker port rixa-ci-postgres 5432/tcp | cut -d: -f2)"
+              echo "RIXA_TEST_POSTGRES_DSN=postgres://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs rixa-ci-postgres >&2
+          exit 1
+      - name: Prepare immutable retained-state upgrade fixture
+        if: fromJSON(needs.plan.outputs.plan).upgrade
+        run: |
+          set -euo pipefail
+          baseline="$(./scripts/fetch-upgrade-baseline.sh "$RUNNER_TEMP/rixa-upgrade-baseline")"
+          echo "RIXA_UPGRADE_BASELINE_BINARY=$baseline" >> "$GITHUB_ENV"
+      - name: Prepare genuine release-verifier fixture
+        if: fromJSON(needs.plan.outputs.plan).attest
+        run: |
+          set -euo pipefail
+          ./scripts/fetch-verification-helper.sh "$RUNNER_TEMP/rixa-verifier"
+          fixture="$RUNNER_TEMP/rixa-attestation-proof"
+          mkdir -m 0700 "$fixture"
+          cp "$RUNNER_TEMP/rixa-verifier/gh.tar.gz" "$fixture/gh_2.103.3_linux_amd64.tar.gz"
+          cp internal/releaseartifact/testdata/cli-v2.103.3.bundle.json "$fixture/gh.bundle.json"
+          echo "$RUNNER_TEMP/rixa-verifier" >> "$GITHUB_PATH"
+          echo "RIXA_ATTESTATION_PROOF_DIR=$fixture" >> "$GITHUB_ENV"
+      - name: Vet and race-test affected packages once
+        if: steps.packages.outputs.packages != '[]'
+        env:
+          SELECTED_GO_PACKAGES: ${{ steps.packages.outputs.packages }}
+          RIXA_RESOURCE_OBSERVATION: ${{ fromJSON(needs.plan.outputs.plan).resource && '1' || '0' }}
+          RIXA_SITE_TRANSFER_OBSERVATION: ${{ fromJSON(needs.plan.outputs.plan).transfer && '1' || '0' }}
+          RIXA_RETAINED_UPGRADE_OBSERVATION: ${{ fromJSON(needs.plan.outputs.plan).upgrade && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(jq -r '.[]' <<< "$SELECTED_GO_PACKAGES")
+          (( ${#packages[@]} > 0 ))
+          go vet "${packages[@]}"
+          go test -race -vet=off -count=1 -v "${packages[@]}"
+      - name: Measure static HTTPS path when affected
+        if: fromJSON(needs.plan.outputs.plan).benchmark
+        run: go test ./internal/product -run '^$' -bench '^BenchmarkStaticPublicationHTTPSRead$' -benchtime=250ms -count=1 -benchmem
+      - name: Build and smoke-test the executable entry point when affected
+        if: fromJSON(needs.plan.outputs.plan).smoke
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/rixa" ./cmd/rixa
+          "$RUNNER_TEMP/rixa" version
+      - name: Stop disposable PostgreSQL
+        if: always() && steps.packages.outputs.postgres == 'true'
+        run: |
+          if docker inspect rixa-ci-postgres >/dev/null 2>&1; then
+            docker stop rixa-ci-postgres
+          fi
 
+  browser:
+    name: Affected browser journeys
+    needs: plan
+    if: needs.plan.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
@@ -33,65 +149,65 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-
     env:
       CI: "true"
       GOWORK: "off"
       RIXA_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false
-
-      - name: Verify dependency mode and complete component identity
-        run: ./scripts/verify-dependencies.sh
-
-      - name: Verify module manifests
-        run: go mod tidy -diff
-
-      - name: Check disposable laboratory boundaries
-        run: |
-          python3 -B -m unittest discover -s scripts/lab -p 'test_*.py' -v
-          bash -n scripts/lab/provision-postgres.sh
-
-      - name: Check bootstrap entry trust boundaries
-        run: python3 -B -m unittest discover -s scripts/tests -p 'test_bootstrap_entry.py' -v
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Runtime proof
-        run: go test -race ./...
-
-      - name: Measure resource profile
-        env:
-          RIXA_RESOURCE_OBSERVATION: "1"
-        run: go test -race ./internal/product -run '^TestRuntimeResourceBoundProfile$' -count=1 -v
-
-      - name: Prove site transfer round trip
-        env:
-          RIXA_SITE_TRANSFER_OBSERVATION: "1"
-        run: go test -race ./internal/product -run '^TestSiteTransferRoundTrip$' -count=1 -v
-
-      - name: Prove retained published-release upgrade
-        shell: bash
+          cache: true
+      - name: Install pinned Chromium tooling once
+        id: tooling
         run: |
           set -euo pipefail
-          baseline="$(./scripts/fetch-upgrade-baseline.sh "$RUNNER_TEMP/rixa-upgrade-baseline")"
-          RIXA_RETAINED_UPGRADE_OBSERVATION=1 \
-          RIXA_UPGRADE_BASELINE_BINARY="$baseline" \
-          go test -race ./internal/product -run '^TestRetainedReleaseUpgrade$' -count=1 -v
+          npm install --prefix "$RUNNER_TEMP/rixa-playwright" --no-package-lock --no-save --ignore-scripts --no-audit --no-fund playwright@1.61.1
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/rixa-playwright-browsers"
+          "$RUNNER_TEMP/rixa-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          echo "NODE_PATH=$RUNNER_TEMP/rixa-playwright/node_modules" >> "$GITHUB_ENV"
+      - name: Real two-site Control account browser acceptance
+        if: contains(fromJSON(needs.plan.outputs.plan).browsers, 'control-account')
+        run: bash scripts/lab/run-control-account-browser.sh
+      - name: Real two-site Media Picker browser acceptance
+        if: ${{ !cancelled() && steps.tooling.outcome == 'success' && contains(fromJSON(needs.plan.outputs.plan).browsers, 'media-picker') }}
+        run: bash scripts/lab/run-media-picker-browser.sh
+      - name: Real two-site HTTPS Theme browser acceptance
+        if: ${{ !cancelled() && steps.tooling.outcome == 'success' && contains(fromJSON(needs.plan.outputs.plan).browsers, 'theme') }}
+        run: bash scripts/lab/run-theme-browser.sh
+      - name: Retain public-only Theme acceptance evidence
+        if: ${{ always() && contains(fromJSON(needs.plan.outputs.plan).browsers, 'theme') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: code-theme-browser-visual-evidence
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/rixa-theme-browser-${{ github.run_id }}-${{ github.run_attempt }}/code-theme-desktop.png
+            ${{ runner.temp }}/rixa-theme-browser-${{ github.run_id }}-${{ github.run_attempt }}/code-theme-mobile.png
+            ${{ runner.temp }}/rixa-theme-browser-${{ github.run_id }}-${{ github.run_attempt }}/browser-evidence.json
 
-      - name: Measure static HTTPS path
-        run: go test ./internal/product -run '^$' -bench '^BenchmarkStaticPublicationHTTPSRead$' -benchtime=250ms -count=1 -benchmem
-
-      - name: Build product
-        shell: bash
+  runtime:
+    # Keep the canonical required check. Docs-only and successful script-only
+    # changes need no extra runner; a planner failure must never become green.
+    # Browser and release jobs remain separate evidence as before.
+    name: runtime
+    needs: [plan, go]
+    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.go == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful affected runtime checks
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          GO_SELECTED: ${{ needs.plan.outputs.go }}
+          GO_RESULT: ${{ needs.go.result }}
         run: |
           set -euo pipefail
-          go build -trimpath -o "$RUNNER_TEMP/rixa" ./cmd/rixa
-          "$RUNNER_TEMP/rixa" version
+          [[ "$PLAN_RESULT" == success ]]
+          if [[ "$GO_SELECTED" == true ]]; then
+            [[ "$GO_RESULT" == success ]]
+          fi
