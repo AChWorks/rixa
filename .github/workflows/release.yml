@@ -1,21 +1,6 @@
 name: Release package
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "scripts/package-release.sh"
-      - "scripts/verify-release.sh"
-      - "scripts/verify-dependencies.sh"
-      - "internal/product/version.go"
-      - "internal/releasepackage/**"
-      - "!internal/releasepackage/**/*_test.go"
-      - ".env.example"
-      - "config/rixa.example.json"
-      - "LICENSE"
-      - "achworks.yaml"
-      - "go.mod"
-      - "go.sum"
   workflow_dispatch:
     inputs:
       version:
@@ -64,10 +49,8 @@ jobs:
             version="$GITHUB_REF_NAME"
             git fetch --no-tags origin main
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            version="$INPUT_VERSION"
           else
-            version="v0.0.0-ci"
+            version="$INPUT_VERSION"
           fi
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || {
             echo "invalid package version" >&2
@@ -77,18 +60,15 @@ jobs:
           echo "archive=rixa-${version}-linux-amd64.tar.gz" >> "$GITHUB_OUTPUT"
 
       - name: Test publication failure and acknowledgement boundaries
-        if: github.event_name != 'pull_request'
         run: python3 -B -m unittest discover -s scripts/tests -p 'test_publish_release.py' -v
 
       - name: Verify pinned publisher helper readiness
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
           ./scripts/fetch-verification-helper.sh "$RUNNER_TEMP/rixa-verifier"
 
       - name: Prove genuine isolated verification and foreign-publisher rejection
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -96,7 +76,7 @@ jobs:
           mkdir -m 0700 "$fixture"
           cp "$RUNNER_TEMP/rixa-verifier/gh.tar.gz" "$fixture/gh_2.103.3_linux_amd64.tar.gz"
           cp internal/releaseartifact/testdata/cli-v2.103.3.bundle.json "$fixture/gh.bundle.json"
-          PATH="$RUNNER_TEMP/rixa-verifier:$PATH" RIXA_ATTESTATION_PROOF_DIR="$fixture" \
+          GORACE=atexit_sleep_ms=0 PATH="$RUNNER_TEMP/rixa-verifier:$PATH" RIXA_ATTESTATION_PROOF_DIR="$fixture" \
             go test -race ./internal/releaseartifact -run '^TestGenuineHelperTransportAndForeignPolicy$' -count=1 -v
 
       - name: Build release package

@@ -36,7 +36,7 @@ admin DSN, Node and pinned Playwright 1.61.1/Chromium, set RUNNER_TEMP to a
 private new temporary workspace, RIXA_TEST_POSTGRES_DSN to the disposable
 cluster, NODE_PATH to the Playwright module directory and
 PLAYWRIGHT_BROWSERS_PATH to its pinned Chromium install. Then execute:
-  bash scripts/lab/run-control-account-browser.sh
+  bash scripts/lab/run-browser.sh control-account
 
 The launcher refuses an existing fixture root or candidate binary, starts
 only the task-owned local Rixa process, and counts PASS only after both

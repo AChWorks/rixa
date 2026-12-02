@@ -64,9 +64,9 @@ jobs:
         id: packages
         run: python3 -B scripts/ci-plan.py packages
       - name: Validate text-only catalogs with the native loader
-        if: fromJSON(needs.plan.outputs.plan).catalogs != null && toJSON(fromJSON(needs.plan.outputs.plan).catalogs) != '[]'
+        if: steps.packages.outputs.catalogs != '[]'
         env:
-          CATALOG_PACKAGES: ${{ toJSON(fromJSON(needs.plan.outputs.plan).catalogs) }}
+          CATALOG_PACKAGES: ${{ steps.packages.outputs.catalogs }}
         run: |
           set -euo pipefail
           mapfile -t packages < <(jq -r '.[]' <<< "$CATALOG_PACKAGES")
@@ -112,6 +112,9 @@ jobs:
       - name: Vet and race-test affected packages once
         if: steps.packages.outputs.packages != '[]'
         env:
+          # Race detection and nonzero failure remain enabled; avoid a 1s
+          # shutdown delay in every short-lived PTY/command fixture child.
+          GORACE: atexit_sleep_ms=0
           SELECTED_GO_PACKAGES: ${{ steps.packages.outputs.packages }}
           RIXA_RESOURCE_OBSERVATION: ${{ fromJSON(needs.plan.outputs.plan).resource && '1' || '0' }}
           RIXA_SITE_TRANSFER_OBSERVATION: ${{ fromJSON(needs.plan.outputs.plan).transfer && '1' || '0' }}
@@ -131,6 +134,24 @@ jobs:
           set -euo pipefail
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/rixa" ./cmd/rixa
           "$RUNNER_TEMP/rixa" version
+      - name: Verify affected release package
+        if: fromJSON(needs.plan.outputs.plan).package
+        run: |
+          set -euo pipefail
+          version=v0.0.0-ci
+          dist="$RUNNER_TEMP/rixa-ci-package"
+          ./scripts/package-release.sh "$version" "$GITHUB_SHA" "$dist"
+          archive="$dist/rixa-${version}-linux-amd64.tar.gz"
+          achrix="$(go list -m -f '{{.Version}}' github.com/AChWorks/achrix)"
+          ./scripts/verify-release.sh "$archive" "${archive}.sha256" "$version" "$GITHUB_SHA" "$achrix"
+      - name: Retain verified package evidence
+        if: fromJSON(needs.plan.outputs.plan).package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/rixa-ci-package/
+          if-no-files-found: error
+          retention-days: 7
       - name: Stop disposable PostgreSQL
         if: always() && steps.packages.outputs.postgres == 'true'
         run: |
@@ -179,15 +200,14 @@ jobs:
           "$RUNNER_TEMP/rixa-playwright/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
           echo "NODE_PATH=$RUNNER_TEMP/rixa-playwright/node_modules" >> "$GITHUB_ENV"
-      - name: Real two-site Control account browser acceptance
-        if: contains(fromJSON(needs.plan.outputs.plan).browsers, 'control-account')
-        run: bash scripts/lab/run-control-account-browser.sh
-      - name: Real two-site Media Picker browser acceptance
-        if: ${{ !cancelled() && steps.tooling.outcome == 'success' && contains(fromJSON(needs.plan.outputs.plan).browsers, 'media-picker') }}
-        run: bash scripts/lab/run-media-picker-browser.sh
-      - name: Real two-site HTTPS Theme browser acceptance
-        if: ${{ !cancelled() && steps.tooling.outcome == 'success' && contains(fromJSON(needs.plan.outputs.plan).browsers, 'theme') }}
-        run: bash scripts/lab/run-theme-browser.sh
+      - name: Run affected isolated two-site browser journeys
+        env:
+          BROWSER_JOURNEYS: ${{ toJSON(fromJSON(needs.plan.outputs.plan).browsers) }}
+        run: |
+          set -euo pipefail
+          mapfile -t journeys < <(jq -r '.[]' <<< "$BROWSER_JOURNEYS")
+          (( ${#journeys[@]} > 0 ))
+          bash scripts/lab/run-browser.sh "${journeys[@]}"
       - name: Retain public-only Theme acceptance evidence
         if: ${{ always() && contains(fromJSON(needs.plan.outputs.plan).browsers, 'theme') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -204,10 +224,10 @@ jobs:
     # Keep the canonical required check. Docs-only and successful script-only
     # changes need no extra runner; a planner failure must never become green.
     # Selected browser journeys are part of the required runtime result.
-    # The independent release-package workflow remains separate.
+    # PR package qualification is part of the Go job; publishing is separate.
     name: runtime
     needs: [plan, go, browser]
-    if: ${{ always() && (needs.plan.result != 'success' || needs.plan.outputs.go == 'true' || needs.plan.outputs.browser == 'true') }}
+    if: ${{ always() && !(needs.plan.result == 'success' && needs.plan.outputs.go == 'false' && needs.plan.outputs.browser == 'false') }}
     runs-on: ubuntu-latest
     steps:
       - name: Require successful affected runtime checks
@@ -220,6 +240,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PLAN_RESULT" == success ]]
+          [[ "$GO_SELECTED" == true || "$GO_SELECTED" == false ]]
+          [[ "$BROWSER_SELECTED" == true || "$BROWSER_SELECTED" == false ]]
           if [[ "$GO_SELECTED" == true ]]; then
             [[ "$GO_RESULT" == success ]]
           fi
