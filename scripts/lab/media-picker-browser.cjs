@@ -155,29 +155,33 @@ async function main() {
     check(controlURL.protocol === "https:" && controlURL.hostname === "control.localhost" &&
       controlURL.pathname === "/" && !controlURL.search, "invalid fixture Control origin");
     const control = await browser.newContext({ignoreHTTPSErrors:true, viewport:{width:1366,height:900}});
+    let secondControl;
     try {
-      const tabA = await control.newPage(), tabB = await control.newPage();
+      const tabA = await control.newPage();
+      let tabB = await control.newPage();
       for (const tab of [tabA,tabB]) {
         tab.setDefaultTimeout(15000);
         tab.on("pageerror", e => errors.push(e.message));
       }
-      const login = await tabA.goto(controlOrigin + "/admin/login");
-      check(login.status() === 200, "Control login unavailable");
-      await tabA.locator("form[data-login] input[name=login]").fill("control-admin");
-      await tabA.locator("form[data-login] input[name=password]").fill("A-Strong-Control-Password-2026!");
-      await Promise.all([
-        tabA.waitForURL(u => u.origin === controlOrigin && u.pathname !== "/admin/login"),
-        tabA.locator("form[data-login] button[type=submit]").click()
-      ]);
-      await tabA.locator("#logout").waitFor();
+      const signInControl = async tab => {
+        const login = await tab.goto(controlOrigin + "/admin/login");
+        check(login.status() === 200, "Control login unavailable");
+        await tab.locator("form[data-login] input[name=login]").fill("control-admin");
+        await tab.locator("form[data-login] input[name=password]").fill("A-Strong-Control-Password-2026!");
+        await Promise.all([
+          tab.waitForURL(u => u.origin === controlOrigin && u.pathname !== "/admin/login"),
+          tab.locator("form[data-login] button[type=submit]").click()
+        ]);
+        await tab.locator("#logout").waitFor();
+      };
+      await signInControl(tabA);
       check((await control.cookies(controlOrigin)).some(c => c.name === "__Host-AChrix-Session") &&
         (await control.cookies(fixture.sites[0].origin)).length === 0 &&
         (await control.cookies(fixture.sites[1].origin)).length === 0,
         "Control media browsing borrowed Site Admin credentials");
 
       const tabs = [tabA,tabB], apiRequests = [[],[]], mutations = [[],[]];
-      for (const [index, site] of fixture.sites.entries()) {
-        const tab = tabs[index], root = "/admin/sites/site/" + site.id + "/media/picker";
+      const observeTab = (tab,index) => {
         tab.on("request", req => {
           const target = new URL(req.url());
           if (target.pathname.includes("/media/picker/")) apiRequests[index].push({origin:target.origin,path:target.pathname});
@@ -185,6 +189,10 @@ async function main() {
             mutations[index].push({origin:target.origin,path:target.pathname});
           }
         });
+      };
+      for (const [index, site] of fixture.sites.entries()) {
+        const tab = tabs[index], root = "/admin/sites/site/" + site.id + "/media/picker";
+        observeTab(tab,index);
         const r = await tab.goto(controlOrigin + "/admin/sites/site/" + site.id +
           "/content/edit/" + site.content_id);
         check(r.status() === 200, "Control selected editor unavailable: " + site.id);
@@ -264,6 +272,27 @@ async function main() {
         await tabA.locator("input[data-media-id]").inputValue() === "",
         "A->B->A accepted a stale original DOM action");
 
+      // The same-session tabs above prove site isolation and detached-control
+      // fencing. Identity has one current CSRF hash per session; each form
+      // refreshes it before posting. Two simultaneous refreshes on the same
+      // session can invalidate one write before it reaches the site manager.
+      // Use independent authenticated browser contexts for the concurrent
+      // writes so this test exercises site isolation, not a CSRF refresh race.
+      await tabB.close();
+      secondControl = await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1366,height:900}});
+      tabB = await secondControl.newPage();
+      tabB.setDefaultTimeout(15000);
+      tabB.on("pageerror", e => errors.push(e.message));
+      await signInControl(tabB);
+      tabs[1] = tabB;
+      observeTab(tabB,1);
+      const siteB = fixture.sites[1];
+      const secondEditor = await tabB.goto(controlOrigin + "/admin/sites/site/" + siteB.id + "/content/edit/" + siteB.content_id);
+      check(secondEditor.status() === 200 &&
+        await tabB.locator("[data-content-workspace]").getAttribute("data-site-id") === siteB.id &&
+        await tabB.locator("achrix-media-picker").getAttribute("endpoint") === "/admin/sites/site/" + siteB.id + "/media/picker",
+        "second Control session has wrong site/editor");
+
       // Only an explicit user action proposes a Media reference, only Save
       // writes, and each tab must retain its own exact bound site and operator.
       for (const [index, site] of fixture.sites.entries()) {
@@ -296,18 +325,33 @@ async function main() {
       const ops = await Promise.all(tabs.map(t => t.locator("[data-content-save] input[name=operation_id]").inputValue()));
       check(ops.every(id=>/^[A-Z2-7]{26}$/.test(id)) && ops[0] !== ops[1],
         "Control tabs have invalid/reused Save operation IDs");
-      await Promise.all(tabs.map(t => t.locator("[data-content-save] button[type=submit]").click()));
-      await Promise.all(tabs.map((t,index) => t.waitForFunction(
-        old => document.querySelector("[data-current-revision]")?.textContent !== old, priorHeads[index]
-      )));
+      const responses = await Promise.all(tabs.map(async (tab,index) => {
+        const site = fixture.sites[index];
+        const [response] = await Promise.all([
+          tab.waitForResponse(r => r.request().method() === "POST" &&
+            r.url() === controlOrigin + "/admin/sites/site/" + site.id + "/content/save"),
+          tab.locator("[data-content-save] button[type=submit]").click()
+        ]);
+        check(response.status() === 200, site.id + " concurrent Save HTTP " + response.status());
+        const result = await response.json();
+        check(result.operation_id === ops[index] && result.id === site.content_id &&
+          result.site_id === site.id && result.origin === site.origin &&
+          typeof result.revision === "string" && /^[1-9][0-9]{0,18}$/.test(result.revision) &&
+          BigInt(result.revision) > BigInt(priorHeads[index]),
+          site.id + " concurrent Save acknowledgement mismatch");
+        await tab.waitForFunction(revision =>
+          document.querySelector("[data-current-revision]")?.textContent === revision,
+          result.revision,{polling:50});
+        return result;
+      }));
       for (const [index,site] of fixture.sites.entries()) {
         const revision = await tabs[index].locator("[data-current-revision]").textContent();
         check(mutations[index].length === 1 && mutations[index][0].origin === controlOrigin &&
           mutations[index][0].path === "/admin/sites/site/" + site.id + "/content/save" &&
           apiRequests[index].every(req => req.origin === controlOrigin && req.path.startsWith("/admin/sites/site/")) &&
-          Number(revision) > Number(sites[site.id].revision),
+          revision === responses[index].revision && BigInt(revision) > BigInt(sites[site.id].revision),
           "concurrent Control tab Save crossed site boundaries or failed");
-        const preview = await control.newPage();
+        const preview = await tabs[index].context().newPage();
         try {
           const response = await preview.goto(controlOrigin + "/admin/sites/site/" + site.id +
             "/content/preview/" + site.content_id + "/" + revision);
@@ -360,7 +404,9 @@ async function main() {
           !(await unauthorized.locator("body").textContent()).includes(siteA.asset_id),
           "unauthenticated Control request acquired Media metadata");
       } finally {await unknown.close();}
-    } finally {await control.close();}
+    } finally {
+      try { if (secondControl) await secondControl.close(); } finally { await control.close(); }
+    }
     check(errors.length === 0, "Chromium page errors: " + errors.join("; "));
     check(checks.length === 2 && Object.keys(sites).length === 2,
       "browser did not finish both scoped checks");
