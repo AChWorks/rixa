@@ -632,7 +632,7 @@ func testTrustedTLSIngress(t *testing.T, parent context.Context, config Config, 
 		}
 		return string(data)
 	}
-	if page := selectedRead(selectedPath+"/", http.StatusOK); !strings.Contains(page, "Saved content") {
+	if page := selectedRead(selectedPath+"/", http.StatusOK); !strings.Contains(page, testProductMessage(t, "saved_content")) {
 		t.Fatal("no-root selected content inventory is missing")
 	}
 	saved, readErr := runtime.ControlService().ListSiteContent(parent, controlSession.principal, "site-a")

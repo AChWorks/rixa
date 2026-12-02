@@ -5,12 +5,19 @@ package product
 import (
 	"bytes"
 	"html/template"
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/AChWorks/achrix/admin/localize"
 )
+
+func TestBundledCatalogsLoad(t *testing.T) {
+	if _, err := presentationCatalog([]fs.FS{bundledProductCatalogs()}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestProductSurfaceTemplatesUseCatalogsAndEscapeData(t *testing.T) {
 	for _, language := range []string{"en", "fa"} {
@@ -52,7 +59,15 @@ func TestProductCatalogFallbackPluralAndNamedMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	// English fallback uses English plural rules for a wholly missing message.
-	for count, want := range map[int64]string{1: "1 saved item", 2: "2 saved items"} {
+	english, err := catalog.For("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range []int64{1, 2} {
+		want, err := english.Plural("rixa", "saved_content_count", count, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		got, err := locale.Plural("rixa", "saved_content_count", count, nil)
 		if err != nil || got != want {
 			t.Fatalf("plural(%d)=%q, %v", count, got, err)
@@ -62,7 +77,7 @@ func TestProductCatalogFallbackPluralAndNamedMessages(t *testing.T) {
 	if err = contentEditTemplate.ExecuteTemplate(&output, "content", contentEditView{Locale: locale}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "&lt;script&gt;unsafe&lt;/script&gt;") || strings.Contains(output.String(), "<script>unsafe") || !strings.Contains(output.String(), "Save new revision") {
+	if !strings.Contains(output.String(), "&lt;script&gt;unsafe&lt;/script&gt;") || strings.Contains(output.String(), "<script>unsafe") || !strings.Contains(output.String(), testProductMessage(t, "save_revision")) {
 		t.Fatal("installed translation escaped text or English fallback failed")
 	}
 	fa, err := catalog.For("fa")

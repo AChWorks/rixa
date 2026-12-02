@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"html"
 	"io"
 	"math/big"
 	"mime/multipart"
@@ -27,6 +28,8 @@ import (
 	"testing"
 	"time"
 
+	shell "github.com/AChWorks/achrix/admin"
+	"github.com/AChWorks/achrix/admin/localize"
 	"github.com/AChWorks/rixa/internal/releaseartifact"
 	"github.com/AChWorks/rixa/internal/serverinstall"
 )
@@ -544,6 +547,12 @@ func TestConsoleUploadAuthenticationBeforeNativeAndNoBrowserPaths(t *testing.T) 
 		t.Fatal("arbitrary fetch URL accepted")
 	}
 }
+func TestBundledCatalogsLoad(t *testing.T) {
+	if _, err := localize.Load(shell.Catalogs(), catalogs()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConsoleCatalogMetadataAndSourceShape(t *testing.T) {
 	h := fixture(t, func(o *Options, _ *dependencies, _ *fakeNative) {
 		root := filepath.Join(filepath.Dir(o.PermitFile), "catalogs")
@@ -565,7 +574,7 @@ func TestConsoleCatalogMetadataAndSourceShape(t *testing.T) {
 		t.Fatal("Persian selection")
 	}
 	code, b, _ = h.call(t, "GET", "/access", "", false)
-	if code != 200 || !bytes.Contains(b, []byte(`lang="fa" dir="rtl"`)) || !bytes.Contains(b, []byte("مجوز")) {
+	if code != 200 || !bytes.Contains(b, []byte(`lang="fa" dir="rtl"`)) || !bytes.Contains(b, []byte(html.EscapeString(testConsoleMessage(t, h, "fa", "permit")))) {
 		t.Fatal("Persian catalog absent")
 	}
 	code, _, _ = h.call(t, "GET", "/language/ar", "", false)
@@ -875,4 +884,18 @@ func TestConsoleBrowserPreview(t *testing.T) {
 			receipt()
 		}
 	}
+}
+
+// Look up expected user copy while keeping permission and operation assertions independent.
+func testConsoleMessage(t *testing.T, h *harness, language, key string) string {
+	t.Helper()
+	locale, err := h.console.catalog.For(language)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := locale.Text(domain, key, nil)
+	if err != nil || value == "" {
+		t.Fatalf("catalog message %s: %q %v", key, value, err)
+	}
+	return value
 }

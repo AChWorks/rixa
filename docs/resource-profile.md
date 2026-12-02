@@ -47,7 +47,7 @@ Disabled sites are not constructed and contribute zero runtime DB/operation/publ
 
 ## Demand and fairness proof
 
-The opt-in repository-owned `TestRuntimeResourceBoundProfile` uses real PostgreSQL 18.6 and a two-active-site plus one-disabled-site Rixa composition. Runtime CI executes it once in the dedicated **Measure resource profile** step rather than duplicating the same observation inside the broad race suite.
+The opt-in repository-owned `TestRuntimeResourceBoundProfile` uses real PostgreSQL 18.6 and a two-active-site plus one-disabled-site Rixa composition. Runtime CI enables this observation inside the affected Go race suite when resource behavior is affected or full validation is explicitly requested. It does not repeat it in a second test invocation.
 
 The measurement profile deliberately raises each AChrix pool ceiling to 6, keeps Identity/Audit general operation admission at 2, raises Media general operation admission to 6, and keeps Rixa Editorial at 2. Its one-replica DB ceiling is 52 with warm reserve 0. Media's separate expensive lane remains 2 per site despite the higher general Media limit. The proof verifies:
 
@@ -72,7 +72,7 @@ This slice establishes a measured **development** profile, finite aggregate plan
 - production throughput, latency, RSS or database-sizing targets;
 - cross-replica fairness or a shared scheduler;
 - an adaptive resource manager;
-- transfer/restore concurrency (owned by the next Issue #6 slice);
+- transfer/restore concurrency (see the [site transfer contract](site-transfer.md));
 - production HA/CDN behavior.
 
 Tune only from representative workload evidence. Increasing a maximum permits more concurrent resource use; it does not promise that the host, PostgreSQL server or application will benefit.

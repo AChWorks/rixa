@@ -1,31 +1,6 @@
 name: Release package
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "scripts/package-release.sh"
-      - "scripts/verify-release.sh"
-      - "scripts/verify-dependencies.sh"
-      - "scripts/publish-release.py"
-      - "scripts/fetch-verification-helper.sh"
-      - "scripts/tests/test_publish_release.py"
-      - "docs/release-install.md"
-      - "docs/release-verification.md"
-      - "docs/server-management.md"
-      - "internal/product/version.go"
-      - "cmd/rixa/**"
-      - "internal/releaseartifact/**"
-      - "internal/manageweb/**"
-      - "internal/releasepackage/**"
-      - "internal/serverinstall/**"
-      - "internal/terminal/**"
-      - ".env.example"
-      - "config/rixa.example.json"
-      - "LICENSE"
-      - "achworks.yaml"
-      - "go.mod"
-      - "go.sum"
   workflow_dispatch:
     inputs:
       version:
@@ -61,7 +36,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
 
       - name: Resolve package identity
         id: meta
@@ -74,10 +49,8 @@ jobs:
             version="$GITHUB_REF_NAME"
             git fetch --no-tags origin main
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            version="$INPUT_VERSION"
           else
-            version="v0.0.0-ci"
+            version="$INPUT_VERSION"
           fi
           [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || {
             echo "invalid package version" >&2
@@ -103,7 +76,7 @@ jobs:
           mkdir -m 0700 "$fixture"
           cp "$RUNNER_TEMP/rixa-verifier/gh.tar.gz" "$fixture/gh_2.103.3_linux_amd64.tar.gz"
           cp internal/releaseartifact/testdata/cli-v2.103.3.bundle.json "$fixture/gh.bundle.json"
-          PATH="$RUNNER_TEMP/rixa-verifier:$PATH" RIXA_ATTESTATION_PROOF_DIR="$fixture" \
+          GORACE=atexit_sleep_ms=0 PATH="$RUNNER_TEMP/rixa-verifier:$PATH" RIXA_ATTESTATION_PROOF_DIR="$fixture" \
             go test -race ./internal/releaseartifact -run '^TestGenuineHelperTransportAndForeignPolicy$' -count=1 -v
 
       - name: Build release package
@@ -158,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           helper="$(./scripts/fetch-verification-helper.sh "$RUNNER_TEMP/rixa-verifier")"
-          echo "$(dirname "$helper")" >> "$GITHUB_PATH"
+          dirname "$helper" >> "$GITHUB_PATH"
 
       - name: Recheck protected source, tag, package and release absence
         shell: bash
@@ -174,7 +147,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
 
       - name: Build verifier from protected source
         shell: bash

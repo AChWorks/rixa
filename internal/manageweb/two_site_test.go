@@ -5,6 +5,7 @@ package manageweb
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestConsoleOptionalSiteBHTTPSFormNeverEchoesCredentials(t *testing.T) {
 		t.Fatalf("readd Save returned %d", code)
 	}
 	code, page, _ := h.call(t, "GET", "/admin/operation/", "", false)
-	if code != 200 || !strings.Contains(string(page), "Optional second site") ||
+	if code != 200 || !strings.Contains(string(page), html.EscapeString(testConsoleMessage(t, h, "en", "site_b_optional"))) ||
 		!strings.Contains(string(page), "https://b.rixa.test:8443") {
 		t.Fatalf("optional-site web journey not visible, status %d", code)
 	}

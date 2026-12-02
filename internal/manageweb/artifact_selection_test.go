@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -124,7 +125,7 @@ func TestConsoleStagedArtifactMustReachSavedDraft(t *testing.T) {
 					t.Fatalf("status did not retain unsaved selection: %d %s", code, data)
 				}
 				code, page, _ := h.call(t, "GET", "/admin/operation/", "", false)
-				if code != 200 || !bytes.Contains(page, []byte("This authenticated package is not in the saved draft.")) {
+				if code != 200 || !bytes.Contains(page, []byte(html.EscapeString(testConsoleMessage(t, h, "en", "artifact_unsaved")))) {
 					t.Fatal("reload hides staged/saved mismatch")
 				}
 				code, _, _ = h.call(t, "POST", "/admin/operation/configure", "{}", true)
