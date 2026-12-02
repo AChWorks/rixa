@@ -53,7 +53,7 @@ run_journey() (
   # invoking its already compiled test binary, including relative fixtures.
   (
     cd "$repo/internal/product"
-    exec env "${fixture_env[@]}" "$build/product.test" "-test.run=^${test}$" -test.count=1 "-test.timeout=$timeout" -test.v
+    exec env "${fixture_env[@]}" "$build/product.test" "-test.run=^${test}$" -test.count=1 "-test.timeout=$timeout" -test.paniconexit0 -test.v
   ) >"$log" 2>&1 &
   pid=$!
   # Called by the EXIT trap.
@@ -86,6 +86,12 @@ run_journey() (
     exit 1
   fi
   trap - EXIT
+  # A zero exit alone is not evidence that the selected fixture actually ran.
+  grep -Eq "^--- PASS: ${test}( |$)" "$log" || {
+    echo "$journey did not report a successful selected fixture" >&2
+    tail -n 100 "$log" >&2
+    exit 1
+  }
   echo "$marker"
   grep -E 'RIXA_.*BROWSER|PASS|FAIL' "$log" | tail -n 12
 )
